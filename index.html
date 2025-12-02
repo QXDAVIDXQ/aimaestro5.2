@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Maestro - Virtuoso Edition</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- VexFlow 4.2.2 -->
+    <script src="https://unpkg.com/vexflow@4.2.2/releases/vexflow-min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&family=Merriweather:ital,wght@1,700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #0F172A; color: #E2E8F0; }
+        .serif { font-family: 'Merriweather', serif; }
+        
+        /* Notenblatt-Container (Bildschirm) */
+        #canvas-wrapper {
+            background-color: #FFFBEB; 
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
+            overflow-x: auto;
+            border-radius: 4px;
+            display: flex;
+            justify-content: center;
+            padding: 40px;
+            min-height: 600px;
+        }
+
+        .btn-magic {
+            background: linear-gradient(135deg, #4F46E5, #EC4899);
+            transition: all 0.2s;
+        }
+        .btn-magic:hover { transform: translateY(-2px); box-shadow: 0 10px 20px -5px rgba(79, 70, 229, 0.4); }
+        
+        /* --- DRUCK / PDF STYLING (Optimiert) --- */
+        @media print {
+            @page {
+                size: A4 portrait;
+                margin: 10mm;
+            }
+            body {
+                background-color: white;
+                color: black;
+                margin: 0;
+                padding: 0;
+            }
+            
+            /* Verstecke UI Elemente explizit */
+            header, .sidebar-controls, .no-print, button, #statusPanel, #userPrompt { display: none !important; }
+
+            /* Mache Notencontainer sichtbar und positioniere ihn */
+            #print-container {
+                display: block !important;
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 100%;
+                margin: 0;
+                padding: 0;
+            }
+
+            .bg-white {
+                box-shadow: none !important;
+                border: none !important;
+            }
+
+            #canvas-wrapper {
+                background-color: white;
+                box-shadow: none;
+                padding: 0;
+                margin: 0;
+                display: block;
+                width: 100%;
+                overflow: visible;
+                min-height: auto;
+            }
+
+            /* SVG Skalierung für PDF */
+            svg {
+                width: 100%;
+                height: auto;
+            }
+
+            #pdf-header {
+                display: block !important;
+                text-align: center;
+                margin-bottom: 20px;
+                border-bottom: 2px solid #000;
+                padding-bottom: 10px;
+            }
+            h1 { color: #000 !important; font-size: 24pt; margin: 0; }
+            p { color: #666 !important; font-size: 10pt; }
+            
+            /* Verstecke den leeren Zustand beim Drucken */
+            #emptyState { display: none !important; }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Header -->
+    <header class="bg-slate-900 border-b border-slate-800 py-6 px-8 no-print">
+        <div class="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-center gap-4">
+            <div>
+                <h1 class="text-3xl font-black tracking-tight text-white">AI <span class="text-indigo-500">MAESTRO</span></h1>
+                <p class="text-slate-400 text-sm mt-1">Virtuoso Edition: Komplexität & Dynamik</p>
+            </div>
+            <button id="btnPrint" class="bg-slate-700 hover:bg-slate-600 text-white px-5 py-2.5 rounded-lg text-sm font-bold flex items-center gap-2 transition-colors border border-slate-600">
+                🖨️ Als PDF speichern
+            </button>
+        </div>
+    </header>
+
+    <main class="flex-grow p-4 md:p-8">
+        <div class="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8">
+            
+            <!-- Sidebar Controls -->
+            <div class="lg:col-span-4 space-y-6 sidebar-controls no-print">
+                <div class="bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-xl">
+                    <h2 class="text-lg font-bold text-white mb-2">🎹 Komponieren</h2>
+                    <p class="text-xs text-slate-400 mb-4">Beschreibe Stimmung & Tempo...</p>
+                    
+                    <textarea id="userPrompt" rows="4" 
+                        class="w-full bg-slate-900 border border-slate-600 rounded-xl p-4 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition-all resize-none text-sm leading-relaxed"
+                        placeholder="Beispiel: Ein virtuoses Klavierkonzert, sehr schnell und dramatisch mit vielen 16tel Noten."></textarea>
+
+                    <div class="mt-4 flex gap-2">
+                        <button id="btnGenerate" class="btn-magic flex-grow py-3 rounded-xl font-bold text-white text-sm shadow-lg flex items-center justify-center gap-2">
+                            <span>✨</span> GENERIEREN
+                        </button>
+                        <button id="btnRandom" class="bg-slate-700 hover:bg-slate-600 text-slate-300 px-4 rounded-xl transition-colors" title="Zufall">
+                            🎲
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Info Panel -->
+                <div id="statusPanel" class="bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-xl hidden">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="text-xs font-bold text-indigo-400 uppercase tracking-wider">Analyse</h3>
+                        <span class="text-[10px] bg-indigo-900 text-indigo-200 px-2 py-0.5 rounded">V 5.3</span>
+                    </div>
+                    <div class="space-y-3 text-sm">
+                        <div class="flex justify-between border-b border-slate-700 pb-2">
+                            <span class="text-slate-400">Komplexität</span>
+                            <span id="displayDensity" class="font-mono text-white">--</span>
+                        </div>
+                         <div class="flex justify-between border-b border-slate-700 pb-2">
+                            <span class="text-slate-400">Tempo</span>
+                            <span id="displayTempo" class="font-mono text-white">--</span>
+                        </div>
+                        <div class="flex justify-between border-b border-slate-700 pb-2">
+                            <span class="text-slate-400">Begleit-Stil</span>
+                            <span id="displayPattern" class="font-mono text-white">--</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Score View (Wrapped for Print) -->
+            <div id="print-container" class="lg:col-span-8">
+                <div class="bg-white rounded-2xl shadow-2xl overflow-hidden flex flex-col h-full min-h-[700px]">
+                    <div class="bg-slate-100 border-b border-slate-200 p-4 flex justify-between items-center no-print">
+                        <h2 class="font-bold text-slate-700 text-sm">Vorschau</h2>
+                        <span class="text-xs text-slate-500">A4 Layout</span>
+                    </div>
+
+                    <!-- PDF Title (Hidden on screen) -->
+                    <div id="pdf-header" style="display:none;">
+                        <h1 id="pdf-title-text">Komposition</h1>
+                        <p>AI Maestro Generation</p>
+                    </div>
+
+                    <div id="canvas-wrapper">
+                         <div id="score-output"></div>
+                         <!-- Empty State -->
+                         <div id="emptyState" class="self-center text-center opacity-40">
+                            <div class="text-6xl mb-4 grayscale">🎼</div>
+                            <p class="text-slate-800 font-serif italic">Warte auf Eingabe...</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        const VF = Vex.Flow;
+
+        // --- 1. INTELLIGENT PARSER ---
+        const DICTIONARY = {
+            FAST: { keywords: ['schnell', 'fast', 'rennen', 'flucht', 'action', 'energie', '16tel', 'virtuos'], effect: { density: 'max', tempo: 140, pattern: 'running' } },
+            SLOW: { keywords: ['langsam', 'ruhig', 'schlaf', 'traurig', 'liebe', 'ballade'], effect: { density: 'low', tempo: 60, pattern: 'arpeggio_wide' } },
+            EPIC: { keywords: ['episch', 'held', 'kino', 'film', 'groß', 'hans zimmer', 'dramatisch'], effect: { density: 'high', tempo: 90, pattern: 'octaves_rhythmic' } },
+            COMPLEX: { keywords: ['komplex', 'schwierig', 'piano', 'konzert', 'etüde'], effect: { density: 'max', tempo: 120, pattern: 'alberti_fast' } }
+        };
+
+        class MusicBrain {
+            constructor() {
+                this.reset();
+            }
+
+            reset() {
+                this.tempo = 100;
+                this.density = 'medium'; 
+                this.pattern = 'chords';
+                this.key = 'Cm'; 
+                this.structure = ['Intro', 'Verse', 'Verse', 'Chorus', 'Chorus', 'Bridge', 'Outro'];
+            }
+
+            analyze(text) {
+                this.reset();
+                const t = text.toLowerCase();
+                
+                let scores = { FAST: 0, SLOW: 0, EPIC: 0, COMPLEX: 0 };
+                for(let type in DICTIONARY) {
+                    DICTIONARY[type].keywords.forEach(k => { if (t.includes(k)) scores[type] += 1; });
+                }
+
+                const winner = Object.keys(scores).reduce((a, b) => scores[a] > scores[b] ? a : b);
+                
+                if (scores[winner] > 0) {
+                    const fx = DICTIONARY[winner].effect;
+                    this.tempo = fx.tempo;
+                    this.density = fx.density;
+                    this.pattern = fx.pattern;
+                } else {
+                    if (t.length > 50) this.density = 'medium';
+                }
+
+                if (t.includes('16') || t.includes('sechzehntel')) {
+                    this.density = 'max';
+                    this.pattern = 'running';
+                }
+
+                if (t.includes('fröhlich') || t.includes('dur')) this.key = 'C';
+                else if (t.includes('traurig') || t.includes('moll')) this.key = 'Am';
+                else this.key = ['Cm', 'Gm', 'Dm'][Math.floor(Math.random()*3)]; 
+
+                return { tempo: this.tempo, density: this.density, pattern: this.pattern, key: this.key };
+            }
+
+            // --- COMPLEX RHYTHM ENGINE ---
+            getMelodyRhythm(density) {
+                const patterns = [];
+
+                if (density === 'low') {
+                    // Use 'hd'/'qd' internal notation to indicate Dotted notes
+                    patterns.push(['h', 'h']);
+                    patterns.push(['h', 'q', 'q']);
+                    patterns.push(['hd', 'q']); 
+                } 
+                else if (density === 'medium') {
+                    patterns.push(['q', '8', '8', 'q', 'q']);
+                    patterns.push(['8', '8', 'q', '8', '8', 'q']);
+                    patterns.push(['qd', '8', 'h']); 
+                }
+                else if (density === 'high') {
+                    patterns.push(['8', '16', '16', '8', '8', 'q', 'q']);
+                    patterns.push(['16', '16', '16', '16', 'q', '8', '8', 'q']);
+                    patterns.push(['8', '8', '16', '16', '16', '16', 'q', 'q']);
+                }
+                else if (density === 'max') {
+                    patterns.push(['16', '16', '16', '16', '16', '16', '16', '16', '16', '16', '16', '16', '16', '16', '16', '16']);
+                    patterns.push(['16', '16', '16', '16', '8', '8', '16', '16', '16', '16', 'q']);
+                    patterns.push(['8', '16', '16', '8', '16', '16', '8', '16', '16', '8', '8']);
+                }
+
+                return patterns[Math.floor(Math.random() * patterns.length)];
+            }
+
+            generateScore() {
+                const song = [];
+                let currentDynamics = 'mf';
+
+                this.structure.forEach((section, secIndex) => {
+                    const bars = section === 'Intro' ? 4 : 8;
+                    
+                    if (section === 'Intro') currentDynamics = 'p';
+                    if (section === 'Verse') currentDynamics = 'mp';
+                    if (section === 'Chorus') currentDynamics = 'ff';
+                    if (section === 'Bridge') currentDynamics = 'mf';
+                    if (section === 'Outro') currentDynamics = 'pp';
+
+                    for(let i=0; i<bars; i++) {
+                        let hairpin = null;
+                        if (section === 'Verse' && i >= bars-4) hairpin = 'cresc';
+                        if (section === 'Bridge' && i >= bars-4) hairpin = 'dim';
+
+                        song.push({
+                            section: (i===0) ? section : null,
+                            treble: this.genMelodyBar(section, this.key, this.density),
+                            bass: this.genBassBar(section, this.key, this.pattern),
+                            dynamics: (i===0) ? currentDynamics : null,
+                            hairpin: hairpin
+                        });
+                    }
+                });
+                return song;
+            }
+
+            genMelodyBar(section, key, density) {
+                // Expanded Scale Range (2 Octaves)
+                const scaleCm = ['c/4', 'd/4', 'eb/4', 'f/4', 'g/4', 'ab/4', 'bb/4', 'c/5', 'd/5', 'eb/5', 'f/5', 'g/5', 'ab/5', 'bb/5', 'c/6'];
+                const scaleC = ['c/4', 'd/4', 'e/4', 'f/4', 'g/4', 'a/4', 'b/4', 'c/5', 'd/5', 'e/5', 'f/5', 'g/5', 'a/5', 'b/5', 'c/6'];
+                
+                const scale = (key.includes('m')) ? scaleCm : scaleC;
+                const rhythm = this.getMelodyRhythm(section === 'Intro' ? 'low' : density);
+                const notes = [];
+                let lastIndex = Math.floor(scale.length / 2); 
+
+                rhythm.forEach(durationStr => {
+                    let jump = 0;
+                    if (durationStr.includes('16')) jump = Math.floor(Math.random() * 3) - 1; 
+                    else if (durationStr.includes('8')) jump = Math.floor(Math.random() * 5) - 2; 
+                    else jump = Math.floor(Math.random() * 9) - 4; 
+
+                    let newIndex = lastIndex + jump;
+                    newIndex = Math.max(0, Math.min(scale.length - 1, newIndex));
+                    
+                    const pitch = scale[newIndex];
+                    lastIndex = newIndex;
+                    
+                    // --- FIX: SEPARATE DURATION AND DOTS ---
+                    let cleanDuration = durationStr;
+                    let hasDot = false;
+                    
+                    if (durationStr.endsWith('d')) {
+                        cleanDuration = durationStr.slice(0, -1); // "hd" -> "h"
+                        hasDot = true;
+                    }
+                    
+                    const note = new VF.StaveNote({ keys: [pitch], duration: cleanDuration, auto_stem: true });
+                    
+                    if (hasDot) {
+                        note.addDot(0);
+                    }
+                    notes.push(note);
+                });
+
+                return notes;
+            }
+
+            genBassBar(section, key, pattern) {
+                const notes = [];
+                const root = (key.includes('m')) ? 'c/3' : 'c/3'; 
+                const fifth = 'g/3';
+                const third = (key.includes('m')) ? 'eb/3' : 'e/3';
+                const lowRoot = 'c/2';
+
+                if (section === 'Intro' || section === 'Outro') {
+                    notes.push(new VF.StaveNote({ keys: [root], duration: 'w' }));
+                }
+                else if (pattern === 'running' || pattern === 'alberti_fast') {
+                    for(let i=0; i<16; i++) {
+                        let n = (i%4 === 0) ? lowRoot : (i%4 === 2) ? third : fifth;
+                        notes.push(new VF.StaveNote({ keys: [n], duration: '16', auto_stem: true }));
+                    }
+                }
+                else if (pattern === 'arpeggio_wide') {
+                    const octave = 'c/4';
+                    for(let i=0; i<8; i++) {
+                        let n = (i%4 === 0) ? lowRoot : (i%4 === 1) ? fifth : (i%4 === 2) ? octave : fifth;
+                        notes.push(new VF.StaveNote({ keys: [n], duration: '8', auto_stem: true }));
+                    }
+                }
+                else if (pattern === 'octaves_rhythmic') {
+                    // Pattern: qd 8 qd 8
+                    // Note 1: qd
+                    let note1 = new VF.StaveNote({ keys: [lowRoot, root], duration: 'q' });
+                    note1.addDot(0).addDot(1);
+                    notes.push(note1);
+
+                    // Note 2: 8
+                    notes.push(new VF.StaveNote({ keys: [lowRoot, root], duration: '8' }));
+
+                    // Note 3: qd
+                    let note3 = new VF.StaveNote({ keys: [lowRoot, root], duration: 'q' });
+                    note3.addDot(0).addDot(1);
+                    notes.push(note3);
+
+                    // Note 4: 8
+                    notes.push(new VF.StaveNote({ keys: [lowRoot, root], duration: '8' }));
+                }
+                else {
+                    for(let i=0; i<4; i++) {
+                        notes.push(new VF.StaveNote({ keys: [root, third, fifth], duration: 'q' }));
+                    }
+                }
+                return notes;
+            }
+        }
+
+        // --- 2. RENDERER ---
+        const brain = new MusicBrain();
+
+        function renderScore(songData, title, tempo) {
+            const div = document.getElementById('score-output');
+            div.innerHTML = '';
+            document.getElementById('pdf-title-text').textContent = title;
+
+            const width = 750;
+            const systems = Math.ceil(songData.length / 2);
+            const height = systems * 280 + 100;
+
+            const renderer = new VF.Renderer(div, VF.Renderer.Backends.SVG);
+            renderer.resize(width, height);
+            const context = renderer.getContext();
+            
+            let x = 10, y = 20;
+            const measureWidth = 350;
+
+            songData.forEach((bar, i) => {
+                const isSystemStart = (i % 2 === 0);
+                
+                if (isSystemStart && i > 0) {
+                    x = 10; 
+                    y += 280;
+                }
+
+                const st = new VF.Stave(x, y, measureWidth);
+                const sb = new VF.Stave(x, y + 110, measureWidth);
+
+                if (isSystemStart) {
+                    st.addClef("treble").addKeySignature(brain.key.replace('m','')).addTimeSignature("4/4");
+                    sb.addClef("bass").addKeySignature(brain.key.replace('m','')).addTimeSignature("4/4");
+                    new VF.StaveConnector(st, sb).setType(VF.StaveConnector.type.BRACE).setContext(context).draw();
+                    new VF.StaveConnector(st, sb).setType(VF.StaveConnector.type.SINGLE_LEFT).setContext(context).draw();
+                }
+
+                if (bar.section) {
+                    st.setSection(bar.section, 0); 
+                    if (i===0) st.setTempo({ name: getTempoName(tempo), duration: 'q', dots: 0, bpm: tempo }, 0);
+                }
+
+                if (bar.dynamics) {
+                    st.setText(bar.dynamics, VF.Modifier.Position.BELOW);
+                }
+
+                if (i === songData.length - 1) {
+                    st.setEndBarType(VF.Barline.type.END);
+                    sb.setEndBarType(VF.Barline.type.END);
+                }
+
+                st.setContext(context).draw();
+                sb.setContext(context).draw();
+
+                const vt = new VF.Voice({num_beats: 4, beat_value: 4}).addTickables(bar.treble);
+                const vb = new VF.Voice({num_beats: 4, beat_value: 4}).addTickables(bar.bass);
+
+                new VF.Formatter().joinVoices([vt]).format([vt], measureWidth - 50);
+                new VF.Formatter().joinVoices([vb]).format([vb], measureWidth - 50);
+
+                vt.draw(context, st);
+                vb.draw(context, sb);
+
+                if (bar.hairpin) {
+                    const hairpin = new VF.StaveHairpin({
+                        first_note: bar.treble[0],
+                        last_note: bar.treble[bar.treble.length-1],
+                        type: bar.hairpin === 'cresc' ? VF.StaveHairpin.type.CRESC : VF.StaveHairpin.type.DIM
+                    });
+                    hairpin.setContext(context);
+                    hairpin.draw(); 
+                }
+
+                x += measureWidth;
+            });
+        }
+
+        function getTempoName(bpm) {
+            if (bpm >= 130) return "Presto";
+            if (bpm >= 110) return "Allegro";
+            if (bpm >= 90) return "Moderato";
+            return "Adagio";
+        }
+
+        // --- UI HANDLERS ---
+        document.addEventListener('DOMContentLoaded', () => {
+            const btnGenerate = document.getElementById('btnGenerate');
+            const btnRandom = document.getElementById('btnRandom');
+            const btnPrint = document.getElementById('btnPrint');
+
+            if(btnPrint) {
+                btnPrint.addEventListener('click', () => {
+                    // Check if content exists
+                    if (!document.getElementById('score-output').hasChildNodes()) {
+                        alert("Bitte generieren Sie zuerst ein Musikstück, bevor Sie es als PDF speichern.");
+                        return;
+                    }
+                    try {
+                        window.print();
+                    } catch(e) {
+                        alert("Der Browser hat das Druck-Fenster blockiert. Bitte nutzen Sie Strg+P.");
+                    }
+                });
+            }
+
+            if (btnGenerate) {
+                btnGenerate.addEventListener('click', () => {
+                    const prompt = document.getElementById('userPrompt').value || "Random Song";
+                    document.getElementById('emptyState').style.display = 'none';
+                    document.getElementById('statusPanel').classList.remove('hidden');
+
+                    try {
+                        const settings = brain.analyze(prompt);
+                        
+                        document.getElementById('displayDensity').innerText = settings.density.toUpperCase();
+                        document.getElementById('displayTempo').innerText = settings.tempo + " BPM";
+                        document.getElementById('displayPattern').innerText = settings.pattern.toUpperCase();
+
+                        const song = brain.generateScore();
+                        renderScore(song, prompt, settings.tempo);
+                    } catch(e) {
+                        console.error(e);
+                        alert("Ein Fehler ist aufgetreten: " + e.message);
+                    }
+                });
+            }
+
+            if (btnRandom) {
+                btnRandom.addEventListener('click', () => {
+                    const prompts = [
+                        "Ein virtuoses Klavierkonzert, sehr schnell und dramatisch",
+                        "Klassisches Piano Stück mit Alberti Bass",
+                        "Sehr schnelles Action Stück mit 16tel Noten",
+                        "Eposcher Film Soundtrack, Hans Zimmer Style"
+                    ];
+                    const randomPrompt = prompts[Math.floor(Math.random() * prompts.length)];
+                    document.getElementById('userPrompt').value = randomPrompt;
+                    if(btnGenerate) btnGenerate.click();
+                });
+            }
+        });
+
+    </script>
+</body>
+</html>
+```eof
